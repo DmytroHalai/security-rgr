@@ -60,6 +60,16 @@ def test_tampered_server_hello_is_detected(server_keys):
         server.on_finished(client_finished)
 
 
+def test_substituted_server_key_is_detected(server_keys):
+    client, server = ClientHandshake(), ServerHandshake(server_keys)
+    server_hello = server.on_client_hello(client.start())
+    attacker_key = RsaKeyPair.generate().public_key.to_pem()
+    forged = dataclasses.replace(server_hello, public_key=attacker_key)
+    key_exchange, _ = client.on_server_hello(forged)
+    with pytest.raises(HandshakeError):
+        server.on_key_exchange(key_exchange)
+
+
 def test_session_unavailable_before_handshake_completes(server_keys):
     with pytest.raises(HandshakeError):
         _ = ClientHandshake().session

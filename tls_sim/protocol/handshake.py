@@ -103,7 +103,10 @@ class ServerHandshake(_Handshake):
 
     def on_key_exchange(self, message: ClientKeyExchange) -> None:
         self._transcript.add(message)
-        premaster = self._key_pair.decrypt(message.encrypted_premaster)
+        try:
+            premaster = self._key_pair.decrypt(message.encrypted_premaster)
+        except ValueError as error:
+            raise HandshakeError("cannot decrypt premaster") from error
         self._keys = SessionKeys.derive(premaster, self._client_random, self._random)
         self._session = SecureSession.for_server(self._keys)
 

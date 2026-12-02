@@ -22,9 +22,10 @@ class SecureChannel:
 
     @classmethod
     def connect(cls, framed: FramedSocket, verifier: CertificateVerifier, server_name: str) -> "SecureChannel":
-        handshake = ClientHandshake(verifier, server_name)
+        handshake = ClientHandshake(server_name)
         _send(framed, handshake.start())
-        for message in handshake.on_server_hello(_receive(framed, ServerHello)):
+        certificate = handshake.on_server_hello(_receive(framed, ServerHello))
+        for message in handshake.on_verdict(verifier.verify(certificate)):
             _send(framed, message)
         handshake.on_finished(_receive(framed, Finished))
         log.info("handshake complete, secure channel established")

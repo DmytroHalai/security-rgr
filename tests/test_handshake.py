@@ -27,9 +27,10 @@ def wire(message):
     return Message.from_bytes(message.to_bytes())
 
 
-def run_handshake(client, server):
+def run_handshake(client, server, verifier):
     server_hello = server.on_client_hello(wire(client.start()))
-    key_exchange, client_finished = client.on_server_hello(wire(server_hello))
+    certificate = client.on_server_hello(wire(server_hello))
+    key_exchange, client_finished = client.on_verdict(verifier.verify(certificate))
     server.on_key_exchange(wire(key_exchange))
     client.on_finished(wire(server.on_finished(wire(client_finished))))
 
@@ -53,18 +54,18 @@ def test_session_directions_are_mirrored():
 
 
 def test_full_handshake_establishes_shared_session(authority, identity):
-    client, server = ClientHandshake(authority, "server"), ServerHandshake(identity)
-    run_handshake(client, server)
+    client, server = ClientHandshake("server"), ServerHandshake(identity)
+    run_handshake(client, server, authority)
 
     assert server.session.decrypt(client.session.encrypt(b"ping")) == b"ping"
     assert client.session.decrypt(server.session.encrypt(b"pong")) == b"pong"
 
 
 def test_tampered_server_hello_is_detected(authority, identity):
-    client, server = ClientHandshake(authority, "server"), ServerHandshake(identity)
+    client, server = ClientHandshake("server"), ServerHandshake(identity)
     server_hello = server.on_client_hello(client.start())
     forged = dataclasses.replace(server_hello, random=os.urandom(32))
-    key_exchange, client_finished = client.on_server_hello(forged)
+    key_exchange, client_finished = client.on_verdict(authority.verify(client.on_server_hello(forged)))
     server.on_key_exchange(key_exchange)
     with pytest.raises(HandshakeError):
         server.on_finished(client_finished)
@@ -73,20 +74,20 @@ def test_tampered_server_hello_is_detected(authority, identity):
 def test_certificate_from_foreign_authority_is_rejected(authority):
     impostor = Identity.issued_by(CertificateAuthority("Test Root CA"), "server")
     with pytest.raises(HandshakeError, match="rejected"):
-        run_handshake(ClientHandshake(authority, "server"), ServerHandshake(impostor))
+        run_handshake(ClientHandshake("server"), ServerHandshake(impostor), authority)
 
 
 def test_certificate_for_another_name_is_rejected(authority):
     other = Identity.issued_by(authority, "other")
     with pytest.raises(HandshakeError, match="issued to other"):
-        run_handshake(ClientHandshake(authority, "server"), ServerHandshake(other))
+        run_handshake(ClientHandshake("server"), ServerHandshake(other), authority)
 
 
 def test_revoked_certificate_is_rejected(authority):
     revoked = Identity.issued_by(authority, "server")
     authority.revoke(revoked.certificate)
     with pytest.raises(HandshakeError, match="revoked"):
-        run_handshake(ClientHandshake(authority, "server"), ServerHandshake(revoked))
+        run_handshake(ClientHandshake("server"), ServerHandshake(revoked), authority)
 
 
 def test_undecryptable_premaster_is_rejected(identity):
@@ -98,4 +99,4 @@ def test_undecryptable_premaster_is_rejected(identity):
 
 def test_session_unavailable_before_handshake_completes(authority):
     with pytest.raises(HandshakeError):
-        _ = ClientHandshake(authority, "server").session
+        _ = ClientHandshake("server").session

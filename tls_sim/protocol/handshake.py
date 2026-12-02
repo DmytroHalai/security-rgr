@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import logging
 import os
+from typing import TypeVar
 
 from cryptography.exceptions import InvalidTag
 
@@ -20,8 +21,17 @@ VERIFY_DATA_SIZE = 12
 READY = b"ready"
 
 
+M = TypeVar("M", bound=Message)
+
+
 class HandshakeError(Exception):
     pass
+
+
+def expect(message: Message, expected: type[M]) -> M:
+    if not isinstance(message, expected):
+        raise HandshakeError(f"expected {expected.__name__}, got {type(message).__name__}")
+    return message
 
 
 class Transcript:

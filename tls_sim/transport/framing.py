@@ -21,6 +21,10 @@ class FramedSocket:
         return Message.from_bytes(self._read_exact(size))
 
     def close(self) -> None:
+        try:
+            self._sock.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
         self._sock.close()
 
     def _read_exact(self, size: int) -> bytes:

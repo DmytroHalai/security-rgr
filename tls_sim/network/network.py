@@ -31,7 +31,7 @@ class Network:
         self.env.run(until)
 
     def _create(self, node: Node) -> NetworkNode:
-        if node.layer is Layer.HOST:
+        if node.layer in (Layer.HOST, Layer.SERVICE):
             return Host(self.env, node.name)
         return Switch(node.name, self.routing)
 

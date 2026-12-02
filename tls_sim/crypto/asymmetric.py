@@ -1,3 +1,4 @@
+from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
@@ -15,6 +16,10 @@ class RsaPublicKey:
     @classmethod
     def from_pem(cls, pem: bytes) -> "RsaPublicKey":
         return cls(serialization.load_pem_public_key(pem))
+
+    @property
+    def native(self) -> rsa.RSAPublicKey:
+        return self._key
 
     def to_pem(self) -> bytes:
         return self._key.public_bytes(
@@ -43,3 +48,6 @@ class RsaKeyPair:
 
     def decrypt(self, ciphertext: bytes) -> bytes:
         return self._private_key.decrypt(ciphertext, _OAEP)
+
+    def sign_certificate(self, builder: x509.CertificateBuilder) -> x509.Certificate:
+        return builder.sign(self._private_key, hashes.SHA256())

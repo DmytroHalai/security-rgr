@@ -3,15 +3,14 @@ import logging
 from pathlib import Path
 
 DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 8443
-DOWNLOADS = Path("output") / "downloads"
+OUTPUT_DIR = Path("output")
 
 
-def parse_args(description: str) -> argparse.Namespace:
+def base_parser(description: str, default_port: int) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--host", default=DEFAULT_HOST)
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    return parser.parse_args()
+    parser.add_argument("--port", type=int, default=default_port)
+    return parser
 
 
 def configure_logging(role: str) -> None:

@@ -7,6 +7,7 @@ class Layer(Enum):
     EDGE = "edge"
     AGGREGATION = "aggregation"
     CORE = "core"
+    SERVICE = "service"
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,12 @@ class Topology:
     @property
     def links(self) -> list[tuple[str, str]]:
         return [(a, b) for a, neighbors in self._neighbors.items() for b in neighbors if a < b]
+
+
+def attach_service(topology: Topology, name: str, switch: str) -> Node:
+    service = topology.add(Node(name, Layer.SERVICE))
+    topology.connect(service, topology.node(switch))
+    return service
 
 
 def build_fat_tree(k: int) -> Topology:

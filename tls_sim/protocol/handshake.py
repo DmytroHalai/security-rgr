@@ -2,11 +2,12 @@ import hashlib
 import hmac
 import logging
 import os
+from typing import TypeVar
 
 from cryptography.exceptions import InvalidTag
 
 from tls_sim.crypto.kdf import SessionKeys, prf
-from tls_sim.pki.authority import CertificateVerifier
+from tls_sim.pki.authority import Verdict
 from tls_sim.pki.certificate import Certificate
 from tls_sim.pki.identity import Identity
 from tls_sim.protocol.messages import ClientHello, ClientKeyExchange, Finished, Message, ServerHello
@@ -20,8 +21,17 @@ VERIFY_DATA_SIZE = 12
 READY = b"ready"
 
 
+M = TypeVar("M", bound=Message)
+
+
 class HandshakeError(Exception):
     pass
+
+
+def expect(message: Message, expected: type[M]) -> M:
+    if not isinstance(message, expected):
+        raise HandshakeError(f"expected {expected.__name__}, got {type(message).__name__}")
+    return message
 
 
 class Transcript:
@@ -75,20 +85,28 @@ class ClientHandshake(_Handshake):
     OWN_LABEL = b"client finished"
     PEER_LABEL = b"server finished"
 
-    def __init__(self, verifier: CertificateVerifier, server_name: str):
+    def __init__(self, server_name: str):
         super().__init__()
-        self._verifier = verifier
         self._server_name = server_name
+        self._server_random = b""
+        self._certificate: Certificate | None = None
 
     def start(self) -> ClientHello:
         return self._transcript.add(ClientHello(self._random))
 
-    def on_server_hello(self, hello: ServerHello) -> list[Message]:
+    def on_server_hello(self, hello: ServerHello) -> Certificate:
         self._transcript.add(hello)
+        self._server_random = hello.random
+        self._certificate = self._parse_certificate(hello.certificate)
+        return self._certificate
+
+    def on_verdict(self, verdict: Verdict) -> list[Message]:
+        if not verdict.valid:
+            raise HandshakeError(f"server certificate rejected: {verdict.reason}")
+        log.info("server certificate verified: %s", self._certificate)
         premaster = os.urandom(PREMASTER_SIZE)
-        certificate = self._authenticate(hello.certificate)
-        key_exchange = self._transcript.add(ClientKeyExchange(certificate.public_key.encrypt(premaster)))
-        self._keys = SessionKeys.derive(premaster, self._random, hello.random)
+        key_exchange = self._transcript.add(ClientKeyExchange(self._certificate.public_key.encrypt(premaster)))
+        self._keys = SessionKeys.derive(premaster, self._random, self._server_random)
         self._session = SecureSession.for_client(self._keys)
         return [key_exchange, self._own_finished()]
 
@@ -96,17 +114,13 @@ class ClientHandshake(_Handshake):
         self._verify_peer_finished(message)
         self._complete = True
 
-    def _authenticate(self, pem: bytes) -> Certificate:
+    def _parse_certificate(self, pem: bytes) -> Certificate:
         try:
             certificate = Certificate.from_pem(pem)
         except ValueError as error:
             raise HandshakeError("malformed server certificate") from error
         if certificate.subject != self._server_name:
             raise HandshakeError(f"certificate is issued to {certificate.subject}, expected {self._server_name}")
-        verdict = self._verifier.verify(certificate)
-        if not verdict.valid:
-            raise HandshakeError(f"server certificate rejected: {verdict.reason}")
-        log.info("server certificate verified: %s", certificate)
         return certificate
 
 

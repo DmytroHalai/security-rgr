@@ -15,11 +15,11 @@ class RoutingTable:
         distance = self._distances[destination]
         return [hop for hop in self._topology.neighbors(node) if distance[hop] == distance[node] - 1]
 
-    def next_hop(self, node: str, destination: str, flow: int) -> str:
+    def next_hop(self, node: str, destination: str, flow: str | int) -> str:
         hops = self.next_hops(node, destination)
         return hops[_hash(f"{node}/{flow}") % len(hops)]
 
-    def path(self, source: str, destination: str, flow: int) -> list[str]:
+    def path(self, source: str, destination: str, flow: str | int) -> list[str]:
         path = [source]
         while path[-1] != destination:
             path.append(self.next_hop(path[-1], destination, flow))

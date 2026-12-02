@@ -1,13 +1,18 @@
 import hashlib
 import hmac
+import logging
 import os
 
 from cryptography.exceptions import InvalidTag
 
-from tls_sim.crypto.asymmetric import RsaKeyPair, RsaPublicKey
 from tls_sim.crypto.kdf import SessionKeys, prf
+from tls_sim.pki.authority import CertificateVerifier
+from tls_sim.pki.certificate import Certificate
+from tls_sim.pki.identity import Identity
 from tls_sim.protocol.messages import ClientHello, ClientKeyExchange, Finished, Message, ServerHello
 from tls_sim.protocol.session import SecureSession
+
+log = logging.getLogger(__name__)
 
 RANDOM_SIZE = 32
 PREMASTER_SIZE = 48
@@ -70,14 +75,19 @@ class ClientHandshake(_Handshake):
     OWN_LABEL = b"client finished"
     PEER_LABEL = b"server finished"
 
+    def __init__(self, verifier: CertificateVerifier, server_name: str):
+        super().__init__()
+        self._verifier = verifier
+        self._server_name = server_name
+
     def start(self) -> ClientHello:
         return self._transcript.add(ClientHello(self._random))
 
     def on_server_hello(self, hello: ServerHello) -> list[Message]:
         self._transcript.add(hello)
         premaster = os.urandom(PREMASTER_SIZE)
-        server_key = RsaPublicKey.from_pem(hello.public_key)
-        key_exchange = self._transcript.add(ClientKeyExchange(server_key.encrypt(premaster)))
+        certificate = self._authenticate(hello.certificate)
+        key_exchange = self._transcript.add(ClientKeyExchange(certificate.public_key.encrypt(premaster)))
         self._keys = SessionKeys.derive(premaster, self._random, hello.random)
         self._session = SecureSession.for_client(self._keys)
         return [key_exchange, self._own_finished()]
@@ -86,25 +96,38 @@ class ClientHandshake(_Handshake):
         self._verify_peer_finished(message)
         self._complete = True
 
+    def _authenticate(self, pem: bytes) -> Certificate:
+        try:
+            certificate = Certificate.from_pem(pem)
+        except ValueError as error:
+            raise HandshakeError("malformed server certificate") from error
+        if certificate.subject != self._server_name:
+            raise HandshakeError(f"certificate is issued to {certificate.subject}, expected {self._server_name}")
+        verdict = self._verifier.verify(certificate)
+        if not verdict.valid:
+            raise HandshakeError(f"server certificate rejected: {verdict.reason}")
+        log.info("server certificate verified: %s", certificate)
+        return certificate
+
 
 class ServerHandshake(_Handshake):
     OWN_LABEL = b"server finished"
     PEER_LABEL = b"client finished"
 
-    def __init__(self, key_pair: RsaKeyPair):
+    def __init__(self, identity: Identity):
         super().__init__()
-        self._key_pair = key_pair
+        self._identity = identity
         self._client_random = b""
 
     def on_client_hello(self, hello: ClientHello) -> ServerHello:
         self._transcript.add(hello)
         self._client_random = hello.random
-        return self._transcript.add(ServerHello(self._random, self._key_pair.public_key.to_pem()))
+        return self._transcript.add(ServerHello(self._random, self._identity.certificate.to_pem()))
 
     def on_key_exchange(self, message: ClientKeyExchange) -> None:
         self._transcript.add(message)
         try:
-            premaster = self._key_pair.decrypt(message.encrypted_premaster)
+            premaster = self._identity.key_pair.decrypt(message.encrypted_premaster)
         except ValueError as error:
             raise HandshakeError("cannot decrypt premaster") from error
         self._keys = SessionKeys.derive(premaster, self._client_random, self._random)

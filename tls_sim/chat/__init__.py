@@ -1,1 +1,2 @@
 CHAT_PORT = 8443
+CHAT_SERVER_NAME = "chat-server"

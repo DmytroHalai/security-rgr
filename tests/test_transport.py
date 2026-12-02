@@ -5,7 +5,8 @@ import pytest
 
 from tls_sim.chat.chat import Chat
 from tls_sim.chat.messages import FileTransfer
-from tls_sim.crypto.asymmetric import RsaKeyPair
+from tls_sim.pki.authority import CertificateAuthority
+from tls_sim.pki.identity import Identity
 from tls_sim.protocol.handshake import HandshakeError
 from tls_sim.protocol.messages import ApplicationData, ClientHello
 from tls_sim.transport.channel import SecureChannel
@@ -13,19 +14,25 @@ from tls_sim.transport.framing import FramedSocket
 
 
 @pytest.fixture(scope="module")
-def server_keys():
-    return RsaKeyPair.generate()
+def authority():
+    return CertificateAuthority("Test Root CA")
+
+
+@pytest.fixture(scope="module")
+def identity(authority):
+    return Identity.issued_by(authority, "server")
 
 
 @pytest.fixture
-def channels(server_keys):
+def channels(authority, identity):
     """A client/server SecureChannel pair over a real localhost TCP connection."""
     with socket.create_server(("127.0.0.1", 0)) as listener:
         result = {}
         accept = threading.Thread(target=lambda: result.update(
-            server=SecureChannel.accept(FramedSocket(listener.accept()[0]), server_keys)))
+            server=SecureChannel.accept(FramedSocket(listener.accept()[0]), identity)))
         accept.start()
-        client = SecureChannel.connect(FramedSocket(socket.create_connection(listener.getsockname())))
+        connection = socket.create_connection(listener.getsockname())
+        client = SecureChannel.connect(FramedSocket(connection), authority, "server")
         accept.join()
     yield client, result["server"]
     client.close()
@@ -47,11 +54,11 @@ def test_framing_reports_closed_connection():
         right.receive()
 
 
-def test_unexpected_message_aborts_handshake(server_keys):
+def test_unexpected_message_aborts_handshake(identity):
     left, right = map(FramedSocket, socket.socketpair())
     left.send(ApplicationData(b"not a hello"))
     with pytest.raises(HandshakeError):
-        SecureChannel.accept(right, server_keys)
+        SecureChannel.accept(right, identity)
 
 
 def test_channel_transfers_data_both_ways(channels):

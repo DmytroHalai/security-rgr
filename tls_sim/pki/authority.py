@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Callable
+from typing import Callable, Protocol
 
 from cryptography import x509
 
@@ -16,6 +16,14 @@ def utc_now() -> datetime:
 class Verdict:
     valid: bool
     reason: str
+
+
+class CertificateIssuer(Protocol):
+    def issue(self, subject: str, public_key: RsaPublicKey) -> Certificate: ...
+
+
+class CertificateVerifier(Protocol):
+    def verify(self, certificate: Certificate) -> Verdict: ...
 
 
 class CertificateAuthority:

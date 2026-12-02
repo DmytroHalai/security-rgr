@@ -50,7 +50,7 @@ class ClientHello(Message):
 class ServerHello(Message):
     TYPE = 2
     random: bytes
-    public_key: bytes
+    certificate: bytes
 
 
 @dataclass(frozen=True)

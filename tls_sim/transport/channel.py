@@ -1,7 +1,8 @@
 import logging
 from typing import TypeVar
 
-from tls_sim.crypto.asymmetric import RsaKeyPair
+from tls_sim.pki.authority import CertificateVerifier
+from tls_sim.pki.identity import Identity
 from tls_sim.protocol.handshake import ClientHandshake, HandshakeError, ServerHandshake
 from tls_sim.protocol.messages import (
     ApplicationData, ClientHello, ClientKeyExchange, Finished, Message, ServerHello,
@@ -20,8 +21,8 @@ class SecureChannel:
         self._session = session
 
     @classmethod
-    def connect(cls, framed: FramedSocket) -> "SecureChannel":
-        handshake = ClientHandshake()
+    def connect(cls, framed: FramedSocket, verifier: CertificateVerifier, server_name: str) -> "SecureChannel":
+        handshake = ClientHandshake(verifier, server_name)
         _send(framed, handshake.start())
         for message in handshake.on_server_hello(_receive(framed, ServerHello)):
             _send(framed, message)
@@ -30,8 +31,8 @@ class SecureChannel:
         return cls(framed, handshake.session)
 
     @classmethod
-    def accept(cls, framed: FramedSocket, key_pair: RsaKeyPair) -> "SecureChannel":
-        handshake = ServerHandshake(key_pair)
+    def accept(cls, framed: FramedSocket, identity: Identity) -> "SecureChannel":
+        handshake = ServerHandshake(identity)
         _send(framed, handshake.on_client_hello(_receive(framed, ClientHello)))
         handshake.on_key_exchange(_receive(framed, ClientKeyExchange))
         _send(framed, handshake.on_finished(_receive(framed, Finished)))

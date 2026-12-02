@@ -3,6 +3,11 @@ from dataclasses import astuple, dataclass
 from typing import ClassVar
 
 _LENGTH = struct.Struct(">I")
+_PREVIEW_BYTES = 8
+
+
+def _preview(value: bytes) -> str:
+    return f"{value[:_PREVIEW_BYTES].hex()}..({len(value)} B)"
 
 
 class Message:
@@ -14,6 +19,10 @@ class Message:
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         Message._registry[cls.TYPE] = cls
+
+    def describe(self) -> str:
+        parts = ", ".join(f"{name}={_preview(value)}" for name, value in vars(self).items())
+        return f"{type(self).__name__}({parts})"
 
     def to_bytes(self) -> bytes:
         fields = b"".join(_LENGTH.pack(len(value)) + value for value in astuple(self))

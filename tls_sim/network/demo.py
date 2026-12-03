@@ -42,9 +42,8 @@ def main() -> None:
 
     env.process(scenario())
     fabric.network.run()
-    links = fabric.network.links.values()
-    print(f"--- total: {sum(link.stats.packets for link in links)} frames, "
-          f"{sum(link.stats.bytes for link in links)} bytes on {len(links)} links")
+    traffic = fabric.network.traffic()
+    print(f"--- total: {traffic.frames} frames, {traffic.bytes} bytes on {len(fabric.network.links)} links")
 
 
 if __name__ == "__main__":
